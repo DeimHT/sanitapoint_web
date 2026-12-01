@@ -263,6 +263,28 @@ class DocumentosKameTests(unittest.TestCase):
         self.assertEqual(self.venta.folio_kame, '456')
         self.assertFalse(self.venta.kame_timbre_disponible)
 
+    def test_venta_bano_2_envia_rut_propio_y_valida_timbre(self):
+        self.caja.servicio = "Baño 2"
+        servicio = Servicio(nombre="Baño", precio=2000, activo=True)
+        self.db.add(servicio)
+        self.db.commit()
+        xml_bano_2 = XML.replace("66666666-6", "77777777-7")
+        self.get.return_value = respuesta({"Estado": "Ok", "Xml": xml_bano_2})
+
+        resultado = registrar_venta(VentaIn(servicio_id=servicio.id, forma_pago="efectivo"), self.db, self.cuenta)
+
+        payload = self.post.call_args.kwargs["json"]
+        self.assertEqual(payload["Rut"], "77777777-7")
+        self.assertEqual(payload["RznSocial"], "Consumidor Final")
+        self.assertIsNone(resultado.rut_cliente)
+        self.assertEqual(resultado.estado_kame, "ok")
+        venta = self.db.query(Venta).filter_by(ticket=resultado.ticket).one()
+        clave = ("76123456-0", "39", "456")
+        documentos.leer_xml(xml_bano_2, clave, venta)
+        documentos.leer_xml(XML, clave, self.venta)
+        with self.assertRaises(documentos.DocumentoKameError):
+            documentos.leer_xml(XML, clave, venta)
+
     def test_emision_pendiente_bloquea_nuevo_cobro(self):
         self.venta.estado_kame = 'pendiente'
         self.venta.folio_kame = None

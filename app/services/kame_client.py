@@ -15,6 +15,8 @@ from uuid import uuid4
 from dotenv import dotenv_values
 from app.services.config_store import get_config
 
+RUT_CONSUMIDOR_FINAL = '66666666-6'
+
 
 class KameAPI:
     def __init__(self, db):
@@ -294,7 +296,8 @@ class KameAPI:
             return {'ok': False, 'folio': None, 'id': None, 'pdf_url': None,
                     'mensaje': 'Falta KAME_USER en el archivo .env'}
 
-        rut_receptor = venta.get('rut_cliente') or '66666666-6'
+        rut_receptor = (venta.get('rut_cliente') or venta.get('rut_consumidor_final')
+                        or RUT_CONSUMIDOR_FINAL)
         razon_receptor = 'Cliente' if venta.get('rut_cliente') else 'Consumidor Final'
 
         total = int(Decimal(str(venta['total'])).quantize(Decimal('1'), rounding=ROUND_HALF_UP))
@@ -444,7 +447,8 @@ def verificar_configuracion_punto_venta(db):
         raise DocumentoKameError("Configura KAME_RESOLUCION_FECHA con formato AAAA-MM-DD antes de vender.") from None
 
 
-def emitir_boleta(db, servicio_nombre, monto_total, forma_pago, rut_cliente=None, ticket_num=""):
+def emitir_boleta(db, servicio_nombre, monto_total, forma_pago, rut_cliente=None, ticket_num="",
+                  *, rut_consumidor_final=None):
     """Mantiene el contrato del POS; solo simula en modo mock explícito."""
     client = KameAPI(db)
     modo = client._config('KAME_MODO', 'real').strip().lower()
@@ -456,6 +460,7 @@ def emitir_boleta(db, servicio_nombre, monto_total, forma_pago, rut_cliente=None
         return 'El monto de la boleta debe ser mayor que cero', 'error'
     result = client.emitir_boleta(
         {'total': monto_total, 'cantidad': 1, 'rut_cliente': rut_cliente,
+         'rut_consumidor_final': rut_consumidor_final,
          'ticket_num': ticket_num, 'forma_pago': forma_pago},
         {'nombre': servicio_nombre},
     )

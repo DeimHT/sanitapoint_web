@@ -113,6 +113,7 @@ class Venta(Base):
     folio_kame = Column(String, nullable=True)
     kame_documento_id = Column(String, nullable=True)
     kame_rut_emisor = Column(String, nullable=True)
+    kame_rut_consumidor_final = Column(String, nullable=True)
     kame_tipo_documento = Column(String, nullable=True)
     kame_timbre_disponible = Column(Boolean, default=False, nullable=False)
     kame_error_documento = Column(Text, default="", nullable=False)

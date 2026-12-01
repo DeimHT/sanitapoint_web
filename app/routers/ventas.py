@@ -87,6 +87,10 @@ def registrar_venta(body: VentaIn, db: Session = Depends(get_db),
     venta = Venta(
         ticket=f"pendiente-{uuid4().hex}", tipo_acceso=tipo, servicio_id=servicio.id, servicio_nombre=servicio.nombre,
         monto=monto, forma_pago=body.forma_pago, rut_cliente=body.rut_cliente,
+        kame_rut_consumidor_final=(
+            "77777777-7" if caja.servicio == "Baño 2" and not body.rut_cliente and not body.es_pase_libre
+            else None
+        ),
         caja_id=caja.id, usuario_id=body.usuario_id,
         estado_kame="omitido" if body.es_pase_libre else "pendiente",
         es_pase_libre=body.es_pase_libre,
@@ -116,7 +120,8 @@ def registrar_venta(body: VentaIn, db: Session = Depends(get_db),
         inicio_kame = time.monotonic()
         print(f'[VENTA] Enviando a KAME ticket={venta.ticket}', flush=True)
         folio_kame, estado_kame = emitir_boleta(
-            db, venta.servicio_nombre, monto, body.forma_pago, body.rut_cliente, ticket_num=venta.ticket
+            db, venta.servicio_nombre, monto, body.forma_pago, body.rut_cliente, ticket_num=venta.ticket,
+            rut_consumidor_final=venta.kame_rut_consumidor_final,
         )
         print(f'[VENTA] Respuesta KAME ticket={venta.ticket} estado={estado_kame} '
               f'duracion={time.monotonic() - inicio_kame:.1f}s', flush=True)

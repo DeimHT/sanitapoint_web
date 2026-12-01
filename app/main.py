@@ -84,6 +84,7 @@ def _asegurar_columnas():
         "torniquete_bano_final": "INTEGER", "torniquete_ducha_final": "INTEGER",
     }, "ventas": {"tipo_acceso": "VARCHAR", "kame_documento_id": "VARCHAR",
                   "kame_rut_emisor": "VARCHAR", "kame_tipo_documento": "VARCHAR",
+                  "kame_rut_consumidor_final": "VARCHAR",
                   "kame_timbre_disponible": "BOOLEAN NOT NULL DEFAULT 0",
                   "kame_error_documento": "TEXT NOT NULL DEFAULT ''"}}
     insp = inspect(engine)

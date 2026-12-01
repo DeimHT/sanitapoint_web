@@ -17,6 +17,8 @@ from uuid import uuid4
 from defusedxml import ElementTree
 from defusedxml.common import DefusedXmlException
 
+from app.services.kame_client import RUT_CONSUMIDOR_FINAL
+
 CACHE_DIR = Path(__file__).resolve().parents[2] / "data" / "documentos_kame"
 
 
@@ -108,7 +110,10 @@ def leer_xml(xml, clave, venta):
                 int(valor(totales, campo) or "0") for campo in ("MntNeto", "IVA", "MntExe")) != venta.monto:
             raise ValueError("Totales no coinciden")
         receptor = hijo(encabezado, "Receptor")
-        rut_receptor = normalizar_rut(venta.rut_cliente or "66666666-6")
+        rut_receptor = normalizar_rut(
+            venta.rut_cliente or getattr(venta, "kame_rut_consumidor_final", None)
+            or RUT_CONSUMIDOR_FINAL
+        )
         if (normalizar_rut(valor(receptor, "RUTRecep")) != rut_receptor or
                 normalizar_rut(valor(dd, "RR")) != rut_receptor):
             raise ValueError("Receptor no coincide")
