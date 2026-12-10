@@ -1,6 +1,6 @@
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
@@ -19,7 +19,7 @@ MIME = {
 
 
 def _titulo_subtitulo(desde: date | None, hasta: date | None, servicio_id: int | None,
-                       db: Session) -> tuple[str, str]:
+                       db: Session, categoria: svc.CategoriaReporte | None) -> tuple[str, str]:
     titulo = "Reporte de ventas"
     partes = []
     if desde and hasta and desde == hasta:
@@ -34,7 +34,9 @@ def _titulo_subtitulo(desde: date | None, hasta: date | None, servicio_id: int |
         servicio = db.get(Servicio, servicio_id)
         if servicio:
             partes.append(f"Servicio: {servicio.nombre}")
-    subtitulo = "  |  ".join(partes) if partes else "Todas las fechas y servicios"
+    if categoria:
+        partes.append(f"Clasificación: {svc.CATEGORIAS[categoria]}")
+    subtitulo = "  |  ".join(partes) if partes else "Todas las fechas y clasificaciones"
     return titulo, subtitulo
 
 
@@ -45,9 +47,10 @@ def reporte_ventas(
     servicio_id: int | None = None,
     formato: str = Query("pdf", pattern="^(pdf|xlsx)$"),
     db: Session = Depends(get_db),
+    categoria: svc.CategoriaReporte | None = None,
 ):
-    ventas = svc.get_ventas(db, desde, hasta, servicio_id)
-    titulo, subtitulo = _titulo_subtitulo(desde, hasta, servicio_id, db)
+    ventas = svc.get_ventas(db, desde, hasta, servicio_id, categoria=categoria)
+    titulo, subtitulo = _titulo_subtitulo(desde, hasta, servicio_id, db, categoria)
 
     if formato == "pdf":
         buf = svc.reporte_ventas_pdf(ventas, titulo, subtitulo)

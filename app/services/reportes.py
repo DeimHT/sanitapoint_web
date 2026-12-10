@@ -1,8 +1,8 @@
 """Generación de reportes de ventas: por día, por rango de fechas, por servicio y anual.
 Cada consulta se puede exportar en PDF (reportlab) o Excel (openpyxl)."""
 import io
-from calendar import month_name
 from datetime import date, datetime, time, timedelta
+from typing import Literal
 
 from openpyxl import Workbook
 from openpyxl.styles import Font
@@ -12,9 +12,14 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 from sqlalchemy import extract
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.models import Caja, Venta
+from app.services.cuadre import tipo_acceso
+
+CategoriaReporte = Literal["bano_1", "bano_2", "duchas"]
+CATEGORIAS = {"bano_1": "Baño 1", "bano_2": "Baño 2", "duchas": "Duchas"}
+CATEGORIAS_BANO = {CATEGORIAS[clave]: clave for clave in ("bano_1", "bano_2")}
 
 MESES_ES = [
     "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
@@ -28,9 +33,23 @@ def _rango_datetime(desde: date | None, hasta: date | None):
     return inicio, fin
 
 
+def _categoria(venta: Venta) -> CategoriaReporte | None:
+    tipo = venta.tipo_acceso or tipo_acceso(venta.servicio_nombre, venta.es_pase_libre)
+    if tipo == "ducha":
+        return "duchas"
+    if tipo == "bano" and venta.caja:
+        return CATEGORIAS_BANO.get(venta.caja.servicio)
+    return None
+
+
+def _nombre_categoria(venta: Venta) -> str:
+    return CATEGORIAS.get(_categoria(venta), "Sin clasificar")
+
+
 def get_ventas(db: Session, desde: date | None = None, hasta: date | None = None,
-               servicio_id: int | None = None, cuenta_id: int | None = None) -> list[Venta]:
-    q = db.query(Venta)
+               servicio_id: int | None = None, cuenta_id: int | None = None,
+               categoria: CategoriaReporte | None = None) -> list[Venta]:
+    q = db.query(Venta).options(joinedload(Venta.caja))
     if cuenta_id is not None:
         q = q.join(Caja).filter(Caja.cuenta_id == cuenta_id)
     inicio, fin = _rango_datetime(desde, hasta)
@@ -40,7 +59,10 @@ def get_ventas(db: Session, desde: date | None = None, hasta: date | None = None
         q = q.filter(Venta.creado_en < fin)
     if servicio_id:
         q = q.filter(Venta.servicio_id == servicio_id)
-    return q.order_by(Venta.creado_en).all()
+    ventas = q.order_by(Venta.creado_en).all()
+    if categoria:
+        return [venta for venta in ventas if _categoria(venta) == categoria]
+    return ventas
 
 
 def _totales(ventas: list[Venta]) -> dict:
@@ -68,10 +90,10 @@ def reporte_ventas_pdf(ventas: list[Venta], titulo: str, subtitulo: str) -> io.B
     story = [Paragraph(titulo, styles["Title"]), Paragraph(subtitulo, styles["Normal"]),
               Spacer(1, 12)]
 
-    data = [["Ticket", "Fecha", "Servicio", "Monto", "Forma de pago", "RUT", "Boleta"]]
+    data = [["Ticket", "Fecha", "Clasificación", "Monto", "Forma de pago", "RUT", "Boleta"]]
     for v in ventas:
         data.append([
-            v.ticket, v.creado_en.strftime("%d/%m/%Y %H:%M"), v.servicio_nombre,
+            v.ticket, v.creado_en.strftime("%d/%m/%Y %H:%M"), _nombre_categoria(v),
             f"${v.monto:,.0f}".replace(",", "."), v.forma_pago,
             v.rut_cliente or "-", v.folio_kame or "-",
         ])
@@ -113,7 +135,7 @@ def reporte_ventas_excel(ventas: list[Venta], titulo: str, subtitulo: str) -> io
     ws.append([titulo])
     ws.append([subtitulo])
     ws.append([])
-    header = ["Ticket", "Fecha", "Hora", "Servicio", "Monto", "Forma de pago",
+    header = ["Ticket", "Fecha", "Hora", "Clasificación", "Monto", "Forma de pago",
               "RUT cliente", "Folio KAME", "Estado KAME", "Pase libre"]
     ws.append(header)
     for cell in ws[4]:
@@ -122,7 +144,7 @@ def reporte_ventas_excel(ventas: list[Venta], titulo: str, subtitulo: str) -> io
     for v in ventas:
         ws.append([
             v.ticket, v.creado_en.strftime("%d/%m/%Y"), v.creado_en.strftime("%H:%M"),
-            v.servicio_nombre, v.monto, v.forma_pago, v.rut_cliente or "",
+            _nombre_categoria(v), v.monto, v.forma_pago, v.rut_cliente or "",
             v.folio_kame or "", v.estado_kame, "Sí" if v.es_pase_libre else "",
         ])
 
@@ -147,19 +169,19 @@ def reporte_ventas_excel(ventas: list[Venta], titulo: str, subtitulo: str) -> io
 
 def resumen_anual(db: Session, anio: int) -> dict:
     ventas = (
-        db.query(Venta)
+        db.query(Venta).options(joinedload(Venta.caja))
         .filter(extract("year", Venta.creado_en) == anio)
         .all()
     )
     por_mes = [{"mes": MESES_ES[i], "cantidad": 0, "monto": 0} for i in range(12)]
-    por_servicio: dict[str, dict] = {}
+    por_servicio = {nombre: {"cantidad": 0, "monto": 0} for nombre in CATEGORIAS.values()}
 
     for v in ventas:
         idx = v.creado_en.month - 1
         por_mes[idx]["cantidad"] += 1
         por_mes[idx]["monto"] += v.monto
 
-        srv = por_servicio.setdefault(v.servicio_nombre, {"cantidad": 0, "monto": 0})
+        srv = por_servicio.setdefault(_nombre_categoria(v), {"cantidad": 0, "monto": 0})
         srv["cantidad"] += 1
         srv["monto"] += v.monto
 
@@ -190,8 +212,8 @@ def reporte_anual_pdf(resumen: dict) -> io.BytesIO:
     ]))
     story += [tabla_mes, Spacer(1, 20)]
 
-    story.append(Paragraph("Ventas por servicio", styles["Heading2"]))
-    data_srv = [["Servicio", "Transacciones", "Monto"]]
+    story.append(Paragraph("Ventas por clasificación", styles["Heading2"]))
+    data_srv = [["Clasificación", "Transacciones", "Monto"]]
     for nombre, s in resumen["por_servicio"].items():
         data_srv.append([nombre, s["cantidad"], f"${s['monto']:,.0f}".replace(",", ".")])
     tabla_srv = Table(data_srv, repeatRows=1)
@@ -229,7 +251,7 @@ def reporte_anual_excel(resumen: dict) -> io.BytesIO:
 
     ws.append([])
     fila_srv = ws.max_row + 1
-    ws.append(["Servicio", "Transacciones", "Monto"])
+    ws.append(["Clasificación", "Transacciones", "Monto"])
     for cell in ws[fila_srv]:
         cell.font = Font(bold=True)
     for nombre, s in resumen["por_servicio"].items():
