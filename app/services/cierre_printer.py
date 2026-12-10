@@ -10,7 +10,7 @@ from app.services.receipt_layout import _font, _lineas
 
 def render_cierre(db, cierre):
     filas = []
-    def texto(valor, size=23, bold=False, center=False):
+    def texto(valor, size=25, bold=False, center=False):
         filas.append((str(valor), size, bold, center))
     def moneda(valor):
         return "—" if valor is None else "$" + f"{int(valor):,}".replace(",", ".")
@@ -66,17 +66,19 @@ def render_cierre(db, cierre):
     medida = ImageDraw.Draw(Image.new("RGB", (576, 1)))
     lineas = []
     for valor, size, bold, center in filas:
+        size = max(size, 23)
         font = _font(size, bold)
-        for linea in _lineas(medida, valor, font, 544):
+        for linea in _lineas(medida, valor, font, 540):
             lineas.append((linea, font, size, center))
     imagen = Image.new("RGB", (576, 32 + sum(size + 10 for _, _, size, _ in lineas)), "white")
     draw = ImageDraw.Draw(imagen)
     y = 16
     for linea, font, size, center in lineas:
         x = (576 - draw.textlength(linea, font=font)) / 2 if center else 16
-        draw.text((x, y), linea, font=font, fill="black")
+        draw.text((x, y), linea, font=font, fill="black", stroke_width=1, stroke_fill="black")
         y += size + 10
-    return imagen
+    # Evita bordes grises y tramado al imprimir en la térmica.
+    return imagen.convert("L").point(lambda nivel: 255 if nivel >= 160 else 0, mode="1")
 
 
 def html_cierre(db, cierre):

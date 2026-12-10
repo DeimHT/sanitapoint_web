@@ -57,6 +57,8 @@ class CierrePrinterTests(unittest.TestCase):
         with Image.open(io.BytesIO(datos)) as imagen:
             self.assertEqual(imagen.width, 576)
             self.assertGreater(imagen.height, 1000)
+            self.assertEqual(imagen.mode, '1')
+            self.assertEqual(imagen.getextrema(), (0, 255))
 
     def test_contabilidad_puede_reimprimir_y_otro_cajero_no(self):
         self.assertEqual(imprimir_cierre(self.caja.id, self.db, self.contabilidad).status_code, 200)
