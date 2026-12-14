@@ -14,8 +14,8 @@
 
 <div class="card">
   <table>
-    <thead><tr><th>ID</th><th>Nombre</th><th>RUT</th><th>Teléfono</th><th>Tipo</th><th>Registro</th><th>Pases hoy</th><th></th></tr></thead>
-    <tbody id="tabla"><tr><td colspan="8">Cargando…</td></tr></tbody>
+    <thead><tr><th>ID</th><th>Nombre</th><th>RUT</th><th>Teléfono</th><th>Tipo</th><th>Registro</th><th>Pases hoy</th><th>Estado</th><th></th></tr></thead>
+    <tbody id="tabla"><tr><td colspan="9">Cargando…</td></tr></tbody>
   </table>
 </div>
 
@@ -23,6 +23,7 @@
 
 <script>
 let usuarios = [];
+let renderActual = 0;
 const tiposUsuario = { empleado: "Empleados", locatario: "Locatarios", empleado_publico: "Empleados Públicos" };
 function esc(valor) {
   return String(valor ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"}[c]));
@@ -35,36 +36,41 @@ function abrirModal(html) {
 }
 
 async function cargar() {
-  usuarios = await api.get("/api/usuarios");
-  render(usuarios);
+  usuarios = await api.get("/api/usuarios?solo_activos=false");
+  await filtrarUsuarios();
 }
 
 async function render(lista) {
+  const version = ++renderActual;
   const tbody = document.getElementById("tabla");
   tbody.innerHTML = "";
   for (const u of lista) {
     const check = await api.get(`/api/usuarios/${u.id}/pases/check`);
+    if (version !== renderActual) return;
     const tr = document.createElement("tr");
     tr.innerHTML = `<td>${u.id}</td><td>${esc(u.nombre)}</td><td>${esc(u.rut || "")}</td>
       <td>${esc(u.telefono || "")}</td><td>${esc(tiposUsuario[u.tipo] || (u.tipo === "cliente" ? "Beneficiario" : u.tipo))}</td>
       <td>${new Date(u.fecha_registro).toLocaleDateString("es-CL")}</td>
       <td>${check.usados} / ${check.maximo === 0 ? "Sin límite" : check.maximo}</td>
+      <td>${u.activo ? "Activo" : "Inactivo"}</td>
       <td>
         <button class="btn btn-azul" style="padding:6px 10px;min-height:auto" data-a="editar">Editar</button>
-        <button class="btn btn-rojo" style="padding:6px 10px;min-height:auto" data-a="desactivar">Desactivar</button>
+        <button class="btn ${u.activo ? "btn-rojo" : "btn-verde"}" style="padding:6px 10px;min-height:auto" data-a="estado">${u.activo ? "Desactivar" : "Reactivar"}</button>
         <button class="btn btn-gris" style="padding:6px 10px;min-height:auto" data-a="pases">Pases</button>
       </td>`;
     tr.querySelector('[data-a=editar]').onclick = () => formUsuario(u);
-    tr.querySelector('[data-a=desactivar]').onclick = () => desactivar(u);
+    tr.querySelector('[data-a=estado]').onclick = (e) => cambiarEstado(u, e.currentTarget);
     tr.querySelector('[data-a=pases]').onclick = () => verPases(u);
     tbody.appendChild(tr);
   }
 }
 
-document.getElementById("buscar").addEventListener("input", (e) => {
-  const t = e.target.value.toLowerCase();
-  render(usuarios.filter((u) => u.nombre.toLowerCase().includes(t) || (u.rut || "").toLowerCase().includes(t)));
-});
+function filtrarUsuarios() {
+  const t = document.getElementById("buscar").value.toLowerCase();
+  return render(usuarios.filter((u) => u.nombre.toLowerCase().includes(t) || (u.rut || "").toLowerCase().includes(t)));
+}
+
+document.getElementById("buscar").addEventListener("input", filtrarUsuarios);
 
 function formUsuario(u, lectura = null) {
   abrirModal(`
@@ -107,10 +113,17 @@ function formUsuario(u, lectura = null) {
   };
 }
 
-async function desactivar(u) {
-  if (!confirm(`¿Desactivar a ${u.nombre}?`)) return;
-  await api.post(`/api/usuarios/${u.id}/desactivar`);
-  cargar();
+async function cambiarEstado(u, boton) {
+  if (u.activo && !confirm(`¿Desactivar a ${u.nombre}?`)) return;
+  boton.disabled = true;
+  try {
+    await api.post(`/api/usuarios/${u.id}/${u.activo ? "desactivar" : "activar"}`);
+    await cargar();
+  } catch (e) {
+    alert(e.message);
+  } finally {
+    boton.disabled = false;
+  }
 }
 
 async function verPases(u) {

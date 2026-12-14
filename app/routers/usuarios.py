@@ -80,10 +80,19 @@ def editar_usuario(usuario_id: int, body: UsuarioIn, db: Session = Depends(get_d
 
 @router.post("/{usuario_id}/desactivar", dependencies=[Depends(require_cap(GESTION_CLIENTES))])
 def desactivar_usuario(usuario_id: int, db: Session = Depends(get_db)):
+    return _cambiar_estado_usuario(usuario_id, False, db)
+
+
+@router.post("/{usuario_id}/activar", dependencies=[Depends(require_cap(GESTION_CLIENTES))])
+def activar_usuario(usuario_id: int, db: Session = Depends(get_db)):
+    return _cambiar_estado_usuario(usuario_id, True, db)
+
+
+def _cambiar_estado_usuario(usuario_id: int, activo: bool, db: Session):
     usuario = db.get(Usuario, usuario_id)
     if not usuario:
         raise HTTPException(404, "Usuario no encontrado")
-    usuario.activo = False
+    usuario.activo = activo
     db.commit()
     return {"ok": True}
 

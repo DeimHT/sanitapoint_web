@@ -37,11 +37,13 @@ class TerminalTests(unittest.TestCase):
         self.addCleanup(app.dependency_overrides.pop, get_db)
 
     def call(self, method, path, body=None, cookie=""):
+        path, _, query = path.partition("?")
+
         async def run():
             messages = []
             scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
                      "method": method, "scheme": "http", "path": path, "raw_path": path.encode(),
-                     "query_string": b"", "root_path": "", "server": ("test", 80), "client": ("test", 1234),
+                     "query_string": query.encode(), "root_path": "", "server": ("test", 80), "client": ("test", 1234),
                      "headers": [(b"content-type", b"application/json"), (b"cookie", cookie.encode())]}
             async def receive():
                 return {"type": "http.request", "body": json.dumps(body or {}).encode(), "more_body": False}
@@ -113,6 +115,27 @@ class TerminalTests(unittest.TestCase):
             self.assertEqual({v["ticket"] for v in ventas}, set(tickets))
             self.assertEqual({v["cajero"] for v in ventas}, {"Ana", "Beto"})
             self.assertEqual({v["servicio_caja"] for v in ventas}, {"Ba\u00f1o 1", "Ba\u00f1o 2"})
+
+    def test_usuario_de_pase_libre_inactivo_sigue_visible_y_se_puede_reactivar(self):
+        admin = self.login("admin")
+        usuario_id = self.cliente.id
+        url = f"/api/usuarios/{usuario_id}"
+        self.assertEqual(self.call("POST", f"{url}/desactivar", cookie=admin)[0], 200)
+
+        estado, usuarios, _ = self.call("GET", "/api/usuarios?solo_activos=false", cookie=admin)
+        self.assertEqual(estado, 200)
+        self.assertFalse(next(u for u in usuarios if u["id"] == usuario_id)["activo"])
+
+        cajero = self.login("a")
+        estado, usuarios, _ = self.call("GET", "/api/usuarios", cookie=cajero)
+        self.assertEqual(estado, 200)
+        self.assertNotIn(usuario_id, {u["id"] for u in usuarios})
+        self.assertEqual(self.call("POST", f"{url}/activar", cookie=cajero)[0], 403)
+
+        self.assertEqual(self.call("POST", f"{url}/activar", cookie=admin)[0], 200)
+        estado, usuarios, _ = self.call("GET", "/api/usuarios", cookie=cajero)
+        self.assertEqual(estado, 200)
+        self.assertTrue(next(u for u in usuarios if u["id"] == usuario_id)["activo"])
 
     def test_cajero_no_administra_pases_ni_accede_a_modulos_restringidos(self):
         from app.permissions import caps_de
